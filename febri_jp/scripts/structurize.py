@@ -256,14 +256,20 @@ def collapse_ws(text: str) -> str:
     return HTML_WS_RE.sub(" ", text)
 
 
+# 強調の外に出してよい ASCII の約物。Markdown の構文（リンクの括弧やエスケープなど）に
+# 使われない文字だけにする。「**Amelia:** The」のように、記号の直後が空白でない
+# 場合は強調として解釈されないため、これらは外に出して「**Amelia**: The」にする。
+PEELABLE_ASCII = ".,:;!?'\""
+
+
 def is_peelable(ch: str) -> bool:
-    """強調記号の外側に出す文字（空白と非 ASCII の約物・記号）。
+    """強調記号の外側に出す文字（空白、非 ASCII の約物・記号、PEELABLE_ASCII）。
 
     「**「強調」**」のように約物で始まる・終わる強調は CommonMark では
-    強調にならないため、約物を記号の外に出す。ASCII の約物は
-    Markdown の構文（リンクの括弧やエスケープ）と区別できないので対象外。
+    強調にならないため、約物を記号の外に出す。上記以外の ASCII の約物は
+    Markdown の構文と区別できないので対象外。
     """
-    if ch.isspace():
+    if ch.isspace() or ch in PEELABLE_ASCII:
         return True
     return ord(ch) > 0x7F and unicodedata.category(ch)[0] in "PSZ"
 
@@ -402,11 +408,13 @@ def clean_inline(text: str) -> str:
     ]
     text = "\n".join(lines)
     # 段落の先頭・末尾の <br> は表示に影響しないので落とす
+    # 末尾の改行を落とした後に <br> が末尾に来るので、strip してから <br> を落とす
+    text = text.strip(" \n")
     while text.startswith(BR):
-        text = text[len(BR) :]
+        text = text[len(BR) :].lstrip(" \n")
     while text.endswith("<br>"):
         text = text[: -len("<br>")].rstrip(" \n")
-    return text.strip(" \n")
+    return text
 
 
 def quote(blocks: list[str]) -> str:

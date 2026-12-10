@@ -28,6 +28,9 @@ Markdown（index.md）として書き出す。source/ は読み取りのみで�
   変換対象の領域（除外要素を除く）にあるすべてのテキストノードが
   出力 Markdown に含まれるか、すべての画像がコピーされたかを記事ごとに確認し、
   見つからないものを WARNING としてログに出す。
+  エンドマークの数に対する水平線の不足、出力していない未知の要素、CSV とのページ数の不一致も
+  WARNING にする。いずれかがあるとき、または --url に CSV にない URL を指定したとき、
+  終了コードは 1 になる。
 
 使い方:
   # すべての CSV を処理
@@ -220,6 +223,8 @@ class Result:
     empty_images: int = 0
     missing_texts: int = 0
     missing_images: int = 0
+    unknown_sections: int = 0  # 出力していない未知の要素
+    page_mismatches: int = 0  # CSV と保存済み HTML のページ数の不一致
     endmarks: int = 0
     internal_links: int = 0  # 相対リンクに書き換えた febri.jp のリンク
     unresolved_links: list[str] = field(default_factory=list)
@@ -897,8 +902,9 @@ def post_title(soup: BeautifulSoup, fallback: str) -> str:
     return title or fallback
 
 
-def check_sections(soup: BeautifulSoup, label: str, logs: list) -> None:
-    """div.content / div.detail の直下に未知の要素がないか確認する。"""
+def check_sections(soup: BeautifulSoup, label: str, logs: list) -> int:
+    """div.content / div.detail の直下に未知の要素がないか確認し、その件数を返す。"""
+    count = 0
     area = main_area(soup)
     for parent in area.select("div.content, div.detail"):
         if parent.find_parent(class_="sidebar"):
@@ -910,12 +916,14 @@ def check_sections(soup: BeautifulSoup, label: str, logs: list) -> None:
             empty = child.name in SKIP_TAGS or not child.get_text(strip=True)
             if empty and not child.find("img"):
                 continue
+            count += 1
             logs.append(
                 (
                     logging.WARNING,
                     f"未知の要素を出力していません: {label} <{child.name} class={sorted(cls)}>",
                 )
             )
+    return count
 
 
 def text_in(tag: Tag) -> str:
@@ -1341,8 +1349,14 @@ def check_roots(soup: BeautifulSoup, kind: str) -> list[Tag]:
     return roots
 
 
-def verify(kind: str, md: str, ctx: dict, res: Result, label: str) -> None:
+def verify(kind: str, md: str, body: str, ctx: dict, res: Result, label: str) -> None:
+    """出力すべきテキスト・画像・水平線が出力にあるか検査する。
+
+    テキストは出力全体（front matter を含む。カテゴリとタグは front matter に出る）から探す。
+    水平線は front matter の区切り線と区別するため、本文（front matter を除く）で数える。
+    """
     norm_md = normalize_for_check(md)
+    endmark_count = 0
     copied = {p for r in ctx["renderers"] for p in r.images.values()}
     copied_by_name: dict[str, list[Path]] = {}
     for p in copied:
@@ -1378,21 +1392,16 @@ def verify(kind: str, md: str, ctx: dict, res: Result, label: str) -> None:
                 if isinstance(s, Comment) or type(s) is not NavigableString:
                     continue
                 norm = normalize_for_check(str(s))
-                if not norm or norm in norm_md or skipped(s):
+                if not norm or skipped(s):
+                    continue
+                if norm in norm_md:
                     continue
                 missing_texts.append(f"p{n}: {collapse_ws(str(s)).strip()[:60]}")
             for img in root.find_all("img"):
                 if skipped(img) or not (img.get("src") or "").strip():
                     continue
                 if is_endmark(img):
-                    if "\n---\n" not in md:
-                        res.missing_images += 1
-                        res.logs.append(
-                            (
-                                logging.WARNING,
-                                f"エンドマークの水平線が出力されていません: {label} p{n}",
-                            )
-                        )
+                    endmark_count += 1
                     continue
                 ref = r.resolve_image(img)
                 if ref is None or (ref[1] is not None and not image_output(ref[1])):
@@ -1403,6 +1412,16 @@ def verify(kind: str, md: str, ctx: dict, res: Result, label: str) -> None:
                             f"画像が出力されていません: {label} p{n} {img.get('src')}",
                         )
                     )
+    # エンドマークは水平線になる。水平線（行全体が --- の行）の数が足りなければ欠落とする
+    hr_count = len(re.findall(r"^---$", body, flags=re.MULTILINE))
+    if hr_count < endmark_count:
+        res.missing_images += endmark_count - hr_count
+        res.logs.append(
+            (
+                logging.WARNING,
+                f"エンドマークの水平線が足りません: {label} 画像 {endmark_count} 件に対して水平線 {hr_count} 件",
+            )
+        )
     res.missing_texts += len(missing_texts)
     for text in missing_texts[:20]:
         res.logs.append(
@@ -1468,6 +1487,7 @@ def convert_entry(entry: Entry, source_dir: Path, output_dir: Path) -> Result:
         pages = find_pages(base_dir)
         res.pages = len(pages)
         if len(pages) != entry.pages:
+            res.page_mismatches += 1
             res.logs.append(
                 (
                     logging.WARNING,
@@ -1487,12 +1507,14 @@ def convert_entry(entry: Entry, source_dir: Path, output_dir: Path) -> Result:
         del first
         body, ctx = renderers[kind](entry, pages, res)
         for soup, page in zip(ctx["soups"], pages, strict=True):
-            check_sections(soup, str(page.relative_to(source_dir)), res.logs)
+            res.unknown_sections += check_sections(
+                soup, str(page.relative_to(source_dir)), res.logs
+            )
         md = front_matter(entry, ctx["meta"], len(pages)) + body
         res.internal_links = len(
             re.findall(r"\]\(<?(?:\.\./)*[^)>:]*index\.md>?\)", body)
         )
-        verify(kind, md, ctx, res, label)
+        verify(kind, md, body, ctx, res, label)
 
         out_dir = output_dir / rel
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -1585,6 +1607,8 @@ def run(
             totals.empty_images += res.empty_images
             totals.missing_texts += res.missing_texts
             totals.missing_images += res.missing_images
+            totals.unknown_sections += res.unknown_sections
+            totals.page_mismatches += res.page_mismatches
             totals.endmarks += res.endmarks
             totals.internal_links += res.internal_links
             for url in res.unresolved_links:
@@ -1612,11 +1636,19 @@ def run(
         totals.endmarks,
     )
     logger.info(
-        "検査: 欠落テキスト %d 件、欠落画像 %d 件",
+        "検査: 欠落テキスト %d 件、欠落画像 %d 件、未出力の未知の要素 %d 件、ページ数の不一致 %d 件",
         totals.missing_texts,
         totals.missing_images,
+        totals.unknown_sections,
+        totals.page_mismatches,
     )
-    return 1 if failed or totals.missing_texts or totals.missing_images else 0
+    problems = (
+        totals.missing_texts
+        + totals.missing_images
+        + totals.unknown_sections
+        + totals.page_mismatches
+    )
+    return 1 if failed or problems else 0
 
 
 def parse_args() -> argparse.Namespace:
@@ -1689,9 +1721,11 @@ def main() -> None:
     # リンクの書き換え先は、今回処理しない記事も含めた全 CSV の記事から作る
     all_entries = collect_entries(sorted(LIST_DIR.glob("*.csv")), set(), quiet=True)
     link_map = build_link_map(all_entries, SOURCE_DIR)
+    unknown_urls: list[str] = []
     if args.url:
         found = {e.url for e in entries}
-        for url in sorted(set(args.url) - found):
+        unknown_urls = sorted(set(args.url) - found)
+        for url in unknown_urls:
             logger.error("CSV に記載されていない URL です: %s", url)
     if not entries:
         logger.error("処理対象の記事がありません")
@@ -1699,7 +1733,8 @@ def main() -> None:
 
     logger.info("対象: 記事 %d 件 → %s", len(entries), output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    sys.exit(run(entries, output_dir, max(1, args.workers), link_map))
+    code = run(entries, output_dir, max(1, args.workers), link_map)
+    sys.exit(1 if code or unknown_urls else 0)
 
 
 if __name__ == "__main__":

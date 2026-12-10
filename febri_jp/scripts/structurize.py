@@ -311,6 +311,11 @@ def escape_text(text: str) -> str:
     return re.sub(r"&(?=#?\w+;)", r"\\&", text)
 
 
+def escape_alt(alt: str) -> str:
+    """画像の alt を ![...] の中に入れられる形にする。"""
+    return re.sub(r"([\\\[\]])", r"\\\1", alt)
+
+
 def strip_url_tail(url: str) -> tuple[str, str]:
     """URL 末尾の句読点や対応しない閉じ括弧を URL から外す。"""
     tail = ""
@@ -525,7 +530,8 @@ class Renderer:
             self.images[md_path] = local
         else:
             self.warn(f"ローカルに保存されていない画像を URL で参照します: {md_path}")
-        return f"![]({link_dest(md_path)})"
+        alt = collapse_ws(img.get("alt") or "").strip()
+        return f"![{escape_alt(alt)}]({link_dest(md_path)})"
 
     # ---- 埋め込み --------------------------------------------------------------
     def embed_link(self, iframe: Tag) -> str:

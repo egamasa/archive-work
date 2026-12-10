@@ -103,6 +103,7 @@ python3 scripts/structurize.py --output /path/to/out --workers 4       # 出力�
 - 出力パスは `source/topics/foo/index.html` → `output/topics/foo/index.md`
 - 2 ページ以上ある記事は、全ページを 1 つの `index.md` にまとめる。ページの境目には `<!-- page N -->` を入れる
 - 本文で使う画像は `source/` から同じ相対位置にコピーする（N ページ目の画像は `output/<記事>/N/`）。`srcset` に大きい画像があればそちらを使う
+- 画像の `alt` は、元の HTML にあれば `![alt](…)` として残す（作品情報・書籍情報のプロフィール画像が約 320 枚）。元の HTML に `alt` がない画像は `![](…)` になる
 - 出力する範囲は、タイトル、アイキャッチ、リード文、クレジット、本文の全ブロック、作品情報・書籍情報、カタリベプロフィール
 - カテゴリ、公開日時（CSV の `datetime`）、タグ、元 URL、ページ数、動画 URL（`tv.csv`）は front matter に入れる
 - ナビ、パンくず、SNS ボタン、ページ送り、関連記事、ランキング、広告は出力しない

@@ -3,20 +3,20 @@
   "name": "X Post Capture",
   "version": "1.0.0",
   "description": "X の個別投稿ページで TweetDetail / TweetResultByRestId レスポンスを自動キャプチャして保存する",
+  "minimum_chrome_version": "112",
   "permissions": ["downloads", "storage"],
-  "host_permissions": ["https://x.com/*", "https://twitter.com/*"],
   "background": {
     "service_worker": "background.js"
   },
   "content_scripts": [
     {
-      "matches": ["https://x.com/*/status/*", "https://twitter.com/*/status/*"],
+      "matches": ["https://x.com/*", "https://twitter.com/*"],
       "js": ["content.js"],
       "run_at": "document_start",
       "world": "MAIN"
     },
     {
-      "matches": ["https://x.com/*/status/*", "https://twitter.com/*/status/*"],
+      "matches": ["https://x.com/*", "https://twitter.com/*"],
       "js": ["bridge.js"],
       "run_at": "document_start",
       "world": "ISOLATED"

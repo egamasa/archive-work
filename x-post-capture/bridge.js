@@ -11,8 +11,10 @@ window.addEventListener("message", (event) => {
   if (event.source !== window) return;
   if (event.data?.type !== "__X_POST_CAPTURE__") return;
 
+  // ページ内の任意のスクリプトが同じ type で postMessage できるため、型だけ確認する。
+  // ファイル名の形式チェックなどの本検証は background.js で行う。
   const { filename, json, fullText } = event.data.payload ?? {};
-  if (!filename || !json) return;
+  if (typeof filename !== "string" || typeof json !== "string" || !json) return;
 
   sendWithRetry({ type: "SAVE_RESPONSE", filename, json, fullText }, 3);
 });
@@ -25,11 +27,19 @@ window.addEventListener("message", (event) => {
  *   - "The message port closed"
  *
  * リトライ対象外: メッセージが大きすぎる場合など、リトライしても解消しないエラー。
+ *   background が ok:false を返した場合も同様。
  *   これらは即座に console.error で報告して終了する。
  */
 async function sendWithRetry(message, maxRetries, attempt = 1) {
   try {
-    await chrome.runtime.sendMessage(message);
+    const response = await chrome.runtime.sendMessage(message);
+    if (response && response.ok === false) {
+      // background が処理に失敗した場合（容量超過、不正な入力など）はリトライしても直らない
+      console.error(
+        "[X Post Capture bridge] 保存に失敗しました:",
+        response.error,
+      );
+    }
   } catch (err) {
     const isConnectionError =
       err.message?.includes("Could not establish connection") ||

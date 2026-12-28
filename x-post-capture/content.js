@@ -1,9 +1,11 @@
 // content.js
 // world: MAIN で動作するため、ページの fetch を直接フックできる。
-// TweetResultByRestId レスポンスをキャプチャして bridge.js に渡す。
+// TweetDetail / TweetResultByRestId レスポンスをキャプチャして bridge.js に渡す。
 //
-// X のページが window.fetch を再ラップして上書きする場合に備えて、
-// Object.defineProperty でフックした fetch を書き換え不可にする。
+// document_start で X のコードより先に実行されるため、フックは常に最初に入る。
+// 後から X 側が fetch をラップしても、そのラッパーはこのフックを呼び出す。
+// そのため window.fetch は上書き可能なままにしておく（固定するとページ側の
+// 代入が strict mode で TypeError になり、ページを壊すおそれがある）。
 // さらに XHR も同時にフックして取りこぼしを防ぐ。
 
 (function () {
@@ -38,12 +40,7 @@
     return response;
   }
 
-  // 書き換え不可・列挙不可にして X のコードに上書きされないようにする
-  Object.defineProperty(window, "fetch", {
-    value: hookedFetch,
-    writable: false,
-    configurable: false,
-  });
+  window.fetch = hookedFetch;
 
   // ---- XHR フック（fetch で取れない場合の保険）----
   //
@@ -66,7 +63,12 @@
       this.addEventListener("load", () => {
         if (!isTargetUrl(String(this.#captureUrl))) return;
         try {
-          const data = JSON.parse(this.responseText);
+          // responseType が "json" のとき responseText は読めないため response を使う
+          const data =
+            this.responseType === "json"
+              ? this.response
+              : JSON.parse(this.responseText);
+          if (!data) return;
           processData(String(this.#captureUrl), data);
         } catch {
           // レスポンスが JSON でない場合は無視
@@ -75,21 +77,18 @@
     }
   }
 
-  Object.defineProperty(window, "XMLHttpRequest", {
-    value: HookedXHR,
-    writable: false,
-    configurable: false,
-  });
+  window.XMLHttpRequest = HookedXHR;
 
   // ---- 共通処理 ----
 
   function processResponse(url, clonedResponse) {
-    clonedResponse
-      .json()
-      .then((data) => processData(url, data))
-      .catch((err) => {
+    // processData 内の例外を「解析失敗」と誤表示しないよう、then の第2引数で JSON 解析の失敗だけを拾う
+    clonedResponse.json().then(
+      (data) => processData(url, data),
+      (err) => {
         console.warn("[X Post Capture] レスポンスの解析に失敗しました", err);
-      });
+      },
+    );
   }
 
   /**
@@ -178,7 +177,8 @@
       return;
     }
 
-    const fullText = result?.details?.full_text ?? result?.legacy?.full_text ?? "";
+    const fullText =
+      result?.details?.full_text ?? result?.legacy?.full_text ?? "";
 
     const filename = `${screenName}-${tweetId}.json`;
 

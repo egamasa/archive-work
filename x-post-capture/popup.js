@@ -6,20 +6,17 @@ const badge = document.getElementById("badge");
 const empty = document.getElementById("empty");
 const list = document.getElementById("list");
 
-// ポップアップが開いている間、ダウンロード済みファイル名を保持する
-const downloadedSet = new Set();
-
 /**
  * キャプチャ 1 件分の DOM 要素を生成する。
  * innerHTML を使わず createElement + textContent で組み立てることで XSS を防ぐ。
+ * ダウンロード済みかどうかは background が storage.session に保持している。
  */
-function createItem(filename, fullText) {
-  const alreadyDownloaded = downloadedSet.has(filename);
-
-  // 改行を除去して冒頭 24 文字をプレビュー表示（切り捨てた場合は … を付加）
-  const normalized = (fullText ?? "").replace(/\s+/g, " ");
+function createItem(filename, fullText, alreadyDownloaded) {
+  // 改行を除去して冒頭 24 文字をプレビュー表示（切り捨てた場合は … を付加）。
+  // 絵文字などのサロゲートペアを分断しないよう、コードポイント単位で切る。
+  const chars = Array.from((fullText ?? "").replace(/\s+/g, " "));
   const preview =
-    normalized.length > 24 ? normalized.slice(0, 24) + "…" : normalized;
+    chars.length > 24 ? chars.slice(0, 24).join("") + "…" : chars.join("");
 
   const item = document.createElement("div");
   item.className = "item";
@@ -33,7 +30,7 @@ function createItem(filename, fullText) {
   filenameEl.textContent = filename;
 
   const previewEl = document.createElement("div");
-  previewEl.className = "item-time";
+  previewEl.className = "item-preview";
   previewEl.textContent = preview;
 
   info.appendChild(filenameEl);
@@ -46,9 +43,13 @@ function createItem(filename, fullText) {
     btn.textContent = "…";
     btn.disabled = true;
 
-    chrome.runtime.sendMessage({ type: "DOWNLOAD", filename }, () => {
-      downloadedSet.add(filename);
-      btn.textContent = "✓";
+    chrome.runtime.sendMessage({ type: "DOWNLOAD", filename }, (response) => {
+      // lastError の確認が必要（応答なしでコールバックが呼ばれることがある）
+      const failed = chrome.runtime.lastError || !response?.ok;
+      btn.textContent = failed ? "失敗" : "✓";
+      btn.title = failed
+        ? (chrome.runtime.lastError?.message ?? response?.error ?? "")
+        : "";
       btn.disabled = false;
     });
   });
@@ -77,8 +78,8 @@ function render(captures) {
   // 前回の描画内容をクリア
   list.replaceChildren();
 
-  for (const { filename, fullText } of captures) {
-    list.appendChild(createItem(filename, fullText));
+  for (const { filename, fullText, downloaded } of captures) {
+    list.appendChild(createItem(filename, fullText, downloaded));
   }
 }
 

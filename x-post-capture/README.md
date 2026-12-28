@@ -1,6 +1,6 @@
 # X Post Capture
 
-X（旧 Twitter）の個別投稿ページを開いたとき、内部 API `TweetResultByRestId` のレスポンスを自動でキャプチャする Chrome 拡張機能。
+X（旧 Twitter）の個別投稿ページを開いたとき、内部 API `TweetDetail` / `TweetResultByRestId` のレスポンスを自動でキャプチャする Chrome 拡張機能。
 キャプチャした JSON はポップアップの「保存」ボタンでダウンロードできる。
 
 ## ファイル構成
@@ -44,7 +44,16 @@ x-post-capture/
 ## 動作の仕組み
 
 Chrome 拡張の `webRequest` API はレスポンス本文を読めない。
-そのため `content.js` をページの JS コンテキスト（MAIN world）で動かして `window.fetch` と `XMLHttpRequest` をフックし、`TweetResultByRestId` を含む URL へのレスポンスを横取りする。
+そのため `content.js` をページの JS コンテキスト（MAIN world）で動かして `window.fetch` と `XMLHttpRequest` をフックし、`TweetDetail` または `TweetResultByRestId` を含む URL へのレスポンスを横取りする。
+ログイン時の投稿ページは `TweetDetail`、ログアウト時などは `TweetResultByRestId` が使われる。両方が来た場合は同じファイル名で上書きされ、後から来たものが残る。
+
+`TweetDetail` のレスポンスには返信など複数の投稿が含まれる。`content.js` はリクエスト URL の `variables`（`focalTweetId` / `tweetId`）を使って、開いている投稿を次の順で探す。
+
+1. `data.tweet_result_by_rest_id.result` または `data.tweetResult.result`
+2. `data.threaded_conversation_with_injections_v2.instructions[].entries[]` のうち `entry_id` が `tweet-<focalTweetId>` のもの
+3. レスポンス全体から `rest_id` が一致するものを再帰的に探索
+
+ファイル名（`<screen_name>-<tweet_id>.json`）とプレビュー用の本文（`details.full_text`、旧形式は `legacy.full_text`）も `content.js` で決める。保存される JSON はレスポンス全体で、対象ポストだけには絞らない。
 X のページが `window.fetch` を自前でラップして上書きする場合に備えて、`Object.defineProperty` でフックを書き換え不可にしている。
 
 取得した JSON は次の流れで Service Worker に届く。
@@ -63,5 +72,8 @@ MV3 の Service Worker では `URL.createObjectURL()` が使えないため、�
 
 ## 注意事項
 
-- X の内部 API 仕様は予告なく変更される。キャプチャが動かなくなった場合は DevTools の Network タブで `TweetResultByRestId` のレスポンス構造を確認すること。
+- X の内部 API 仕様は予告なく変更される。キャプチャが動かなくなった場合は DevTools の Network タブで `TweetDetail` / `TweetResultByRestId` のレスポンス構造を確認すること。
+- レスポンス構造の対応状況（`content.js` は新旧両方を読む）:
+  - 現行: `data.tweet_result_by_rest_id.result`、本文は `details.full_text`、ユーザー名は `core.user_results.result.core.screen_name`
+  - 旧形式: `data.tweetResult.result`、本文は `legacy.full_text`
 - `window.fetch` のフックはページの他の JS と競合する可能性がある。通常の閲覧に影響はないが、問題が発生した場合は拡張機能を無効化すること。

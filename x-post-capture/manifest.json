@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "X Post Capture",
+  "version": "1.0.0",
+  "description": "X の個別投稿ページで TweetDetail / TweetResultByRestId レスポンスを自動キャプチャして保存する",
+  "minimum_chrome_version": "112",
+  "permissions": ["downloads", "storage"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://x.com/*", "https://twitter.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://x.com/*", "https://twitter.com/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start",
+      "world": "ISOLATED"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "X Post Capture"
+  }
+}

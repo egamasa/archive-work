@@ -11,10 +11,10 @@ window.addEventListener("message", (event) => {
   if (event.source !== window) return;
   if (event.data?.type !== "__X_POST_CAPTURE__") return;
 
-  const { filename, json } = event.data.payload ?? {};
+  const { filename, json, fullText } = event.data.payload ?? {};
   if (!filename || !json) return;
 
-  sendWithRetry({ type: "SAVE_RESPONSE", filename, json }, 3);
+  sendWithRetry({ type: "SAVE_RESPONSE", filename, json, fullText }, 3);
 });
 
 /**

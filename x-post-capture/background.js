@@ -21,28 +21,15 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 /**
- * JSON から full_text を取り出す。
- * パース失敗時は空文字を返す。
- */
-function extractFullText(json) {
-  try {
-    const data = JSON.parse(json);
-    return data?.data?.tweetResult?.result?.legacy?.full_text ?? "";
-  } catch {
-    return "";
-  }
-}
-
-/**
  * キャプチャを storage.session に保存する（ダウンロードはしない）。
- * fullText は保存時に抽出しておき、GET_CAPTURES のたびに再パースしない。
+ * fullText は content.js が抽出して渡す（レスポンス構造の解釈を1か所にまとめるため）。
  */
-async function handleSaveResponse({ filename, json }) {
+async function handleSaveResponse({ filename, json, fullText }) {
   const { captures = [] } = await chrome.storage.session.get("captures");
   const entry = {
     filename,
     json,
-    fullText: extractFullText(json),
+    fullText: fullText ?? "",
     capturedAt: new Date().toISOString(),
   };
 

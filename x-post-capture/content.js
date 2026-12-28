@@ -100,6 +100,9 @@
       return;
     }
 
+    // ポップアップのプレビュー用。現行: details.full_text / 旧形式: legacy.full_text
+    const fullText =
+      result?.details?.full_text ?? result?.legacy?.full_text ?? "";
     const filename = `${screenName}-${tweetId}.json`;
 
     window.postMessage(
@@ -107,6 +110,7 @@
         type: "__X_POST_CAPTURE__",
         payload: {
           filename,
+          fullText,
           json: JSON.stringify(data, null, 2),
         },
       },
